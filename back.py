@@ -2,20 +2,28 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+running = False
+sock = None
+udp_sock = None
+
+callbacks = {}
+online_users = {}
+
+name = ""
+udp_broadcast = ""
+
+Max_Time_Till_Offline = 3
+
+port = 5000
+
+udp_timeout = 0.5
+
+heartbeat_freq = 0.5
+
 try:
     import socket
     import threading
     import time
-
-    running = False
-    sock = None
-    udp_sock = None
-
-    callbacks = {}  # list of functions
-    online_users = {}
-
-    name = ""
-    udp_broadcast = ""
 
 
     def set_callback(event, new_function):
@@ -50,9 +58,9 @@ try:
 
         udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 
-        udp_sock.bind(("", 5000))
+        udp_sock.bind(("", port))
 
-        udp_sock.settimeout(0.5)
+        udp_sock.settimeout(udp_timeout)
 
         threading.Thread(target=receive_udp, daemon=True).start()
 
@@ -63,26 +71,37 @@ try:
 
     def end():
         global running
-        if sock and udp_sock is not None:
+        running = False
+
+        if sock is not None:
             sock.close()
+
+        if udp_sock is not None:
             udp_sock.close()
 
         trigger_event("stop", "\nstopped")
-        running = False
 
 
     def receive_udp():
+        current_udp_sock = udp_sock
+        if current_udp_sock is None:
+            return
+
         while running:
             try:
-                data, address = udp_sock.recvfrom(1024)
+                data, address = current_udp_sock.recvfrom(1024)
 
             except socket.timeout:
                 pass
 
-            except Exception as e:
-                logger.exception("back.py error")
-                trigger_event("error", e)
+            except OSError as e:
 
+                if not running:
+                    break
+
+                logger.exception("back.py error")
+
+                trigger_event("error", e)
             else:
                 try:
                     name_udp = data.decode().split("|")[1].strip()
@@ -102,7 +121,7 @@ try:
                 try:
 
                     for username, info in list(online_users.items()):
-                        if time.time() - info["last_seen"] > 2:
+                        if time.time() - info["last_seen"] > Max_Time_Till_Offline:
                             trigger_event("user_offline", username)
                             online_users.pop(username)
 
@@ -112,13 +131,20 @@ try:
 
 
     def send_heartbeat():
+        current_udp_sock = udp_sock
+        if current_udp_sock is None:
+            return
+
         try:
             while running:
-                udp_sock.sendto(udp_broadcast.encode(), ("255.255.255.255", 5000))
-                time.sleep(0.5)
+                current_udp_sock.sendto(
+                    udp_broadcast.encode(),
+                    ("255.255.255.255", port)
+                )
+                time.sleep(heartbeat_freq)
         except Exception as e:
             logger.exception("back.py error")
             trigger_event("error", e)
 
 except Exception as r:
-    logger.exception("back.py error")
+    logger.exception("back.py error on startup")

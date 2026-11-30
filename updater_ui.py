@@ -6,8 +6,20 @@ logging.basicConfig(
     level=logging.ERROR,
 )
 
-
 logger = logging.getLogger(__name__)
+
+window_font = "Sans"
+theme = "xpnative"
+bar_type = "indeterminate"
+
+font_size = 12
+window_size = \
+    (400,  # min_x
+     200,  # min_y
+     400,  # max_x
+     200)  # max_y
+bar_length = 300
+bar_freq = 3
 
 try:
     import updater
@@ -23,28 +35,28 @@ try:
 
 
     def show_window(update_url, update_version):
-        font = ("Sans", 12)
+        font = (window_font, font_size)
 
         root.title("SultanChat Updater")
         root.geometry("400x200")
-        root.minsize(400, 200)
-        root.maxsize(400, 200)
+        root.minsize(window_size[0], window_size[1])
+        root.maxsize(window_size[2], window_size[3])
 
         label = tk.Label(root, textvariable=status, font=font)
         label.pack()
 
         style = ttk.Style()
-        style.theme_use("xpnative")
+        style.theme_use(theme)
 
         progress = ttk.Progressbar(
             root,
-            length=300,
-            mode="indeterminate",
+            length=bar_length,
+            mode=bar_type,
             maximum=100
         )
         progress.pack(pady=20)
 
-        progress.start(3)
+        progress.start(bar_freq)
 
         threading.Thread(
             target=updater.download_update,
@@ -81,12 +93,13 @@ try:
     except Exception as e:
         logger.exception("updater_ui.py error")
         updater.trigger_event("error", e)
+    else:
 
-    show_window(zip_url, version)
+        show_window(zip_url, version)
 
-    root.after(100, process_updates)
-    root.mainloop()
+        root.after(100, process_updates)
+        root.mainloop()
 
 except Exception as r:
-    logger.exception("back.py error")
+    logger.exception("updater_ui.py error on startup")
     updater.trigger_event("error", r)

@@ -2,6 +2,15 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+callbacks = {}
+new_version = None
+
+attempts = 5
+
+url_timeout = 15
+
+url = "https://api.github.com/repos/sultanwa-crypto/SultanChat/releases/latest"
+
 try:
     import json
     import os
@@ -12,10 +21,6 @@ try:
     import urllib.error
     import urllib.request
     import zipfile
-
-    callbacks = {}
-    new_version = None
-    attempts = 5
 
 
     def set_callback(event, new_function):
@@ -31,11 +36,11 @@ try:
                 new_function(data)
 
 
-    def download_data(url):
+    def download_data(zip_url):
 
         for attempt in range(attempts):
             try:
-                with urllib.request.urlopen(url, timeout=15) as response:
+                with urllib.request.urlopen(zip_url, timeout=url_timeout) as response:
                     return response.read()
 
             except urllib.error.HTTPError as f:
@@ -55,12 +60,11 @@ try:
 
     # ---------- GitHub Release ----------
 
+
     def detect_update():
 
         try:
-            url = "https://api.github.com/repos/sultanwa-crypto/SultanChat/releases/latest"
-
-            response = urllib.request.urlopen(url, timeout=15)
+            response = urllib.request.urlopen(url, timeout=url_timeout)
             data = response.read()
             text = data.decode()
             release = json.loads(text)
@@ -73,9 +77,9 @@ try:
 
             global new_version
             new_version = release["tag_name"]
-            zip_url = release["zipball_url"]
 
             if new_version != current_version:
+                zip_url = release["zipball_url"]
                 return zip_url, new_version
             else:
                 return None, None

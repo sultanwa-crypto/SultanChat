@@ -1,6 +1,7 @@
 import logging
 
 back = None
+ans = 0
 
 try:
     import subprocess
@@ -15,8 +16,6 @@ try:
 
     import back
     import updater
-
-    ans = 0
 
 
     def user_offline(username):
@@ -102,8 +101,9 @@ try:
         else:
             print("invalid command")
 
+
 except Exception:
-    logging.exception("Unexpected crash")
+    logging.exception("front.py crash on startup")
 
 finally:
     if back is not None and back.running:
