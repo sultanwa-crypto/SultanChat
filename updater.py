@@ -7,7 +7,7 @@ new_version = None
 
 attempts = 5
 
-url_timeout = 15
+url_timeout = 5
 
 url = "https://api.github.com/repos/sultanwa-crypto/SultanChat/releases/latest"
 
@@ -155,6 +155,9 @@ try:
         except Exception as e:
             logger.exception("updater.py error")
             trigger_event("error", e)
+
+except KeyboardInterrupt:
+    pass
 
 except Exception as r:
     logger.exception("updater.py error during startup")

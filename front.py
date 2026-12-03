@@ -1,12 +1,18 @@
 import logging
+import pathlib
+import tkinter as tk
+import traceback
 
 back = None
-ans = 0
+update_process = None
+error_window = None
+error_codes = []
 
 try:
     import subprocess
     import os
     import sys
+    import threading
 
     logging.basicConfig(
         filename="error.log",
@@ -16,6 +22,8 @@ try:
 
     import back
     import updater
+
+    ans = 0
 
 
     def user_offline(username):
@@ -45,19 +53,89 @@ try:
 
     back.set_callback("stop", stop)
 
-    update_url, version = updater.detect_update()
 
-    if update_url:
-        app_dir = os.path.dirname(os.path.abspath(__file__))
+    def handle_error(error):
+        global error_window
 
-        process = subprocess.Popen([
-            sys.executable,
-            os.path.join(app_dir, "updater_ui.py"),
-            update_url,
-            version
-        ], cwd=app_dir)
+        last_frame = traceback.extract_tb(error.__traceback__)[-1]
+        file_name = pathlib.Path(last_frame.filename).stem
+        exception_name = type(error).__name__
+        character = last_frame.colno or 0
+        error_code = f"{file_name}-{exception_name}-{last_frame.lineno}-{character}"
+        error_codes.append(error_code)
 
-        sys.exit()
+        if back.running:
+            back.end()
+
+        if error_window is not None:
+            return
+
+        error_window = tk.Tk()
+        error_window.title("SultanChat Error")
+        error_window.geometry("420x300")
+
+        tk.Label(
+            error_window,
+            text="SultanChat ran into a problem.\nSorry about that.",
+            font=("Segoe UI", 14),
+            justify="center",
+        ).pack(padx=15, pady=15)
+
+        tk.Label(
+            error_window,
+            text="Error(s):\n" + "\n".join(error_codes),
+            font=("Cascadia Mono", 10),
+            justify="left",
+            anchor="w",
+        ).pack(padx=15, pady=5)
+
+        def copy_error_codes():
+            error_window.clipboard_clear()
+            error_window.clipboard_append("\n".join(error_codes))
+            error_window.update()
+            copied_label.config(text="Copied!")
+            error_window.after(1500, lambda: copied_label.config(text=""))
+
+        tk.Button(
+            error_window,
+            text="Copy Error",
+            command=copy_error_codes,
+            font=("Segoe UI", 10),
+        ).pack(pady=10)
+
+        copied_label = tk.Label(error_window, text="", font=("Segoe UI", 10))
+        copied_label.pack(pady=10)
+
+        error_window.mainloop()
+
+
+    back.set_callback("error", handle_error)
+    updater.set_callback("error", handle_error)
+
+    def check_for_update():
+        update_url, version = updater.detect_update()
+
+        if update_url:
+            app_dir = os.path.dirname(os.path.abspath(__file__))
+
+            if back.running:
+                back.end()
+
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    os.path.join(app_dir, "updater_ui.py"),
+                    update_url,
+                    version,
+                ],
+                cwd=app_dir,
+            )
+
+            os._exit(0)
+
+
+    threading.Thread(target=check_for_update, daemon=True).start()
+
     print("------------Menu System------------ \n"
           "1: Start                    "
           "2: End")
@@ -101,9 +179,13 @@ try:
         else:
             print("invalid command")
 
+except KeyboardInterrupt:
+    print("SultanChat stopped.")
+    if back is not None and back.running:
+        back.end()
 
-except Exception:
-    logging.exception("front.py crash on startup")
+except Exception as error:
+    logging.exception("Unexpected crash")
 
 finally:
     if back is not None and back.running:
