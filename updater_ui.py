@@ -1,4 +1,5 @@
 import logging
+from typing import Literal
 
 logging.basicConfig(
     filename="error.log",
@@ -10,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 window_font = "Sans"
 theme = "xpnative"
-bar_type = "indeterminate"
+bar_type: Literal["determinate", "indeterminate"] = "indeterminate"
 
 font_size = 12
 window_size = \

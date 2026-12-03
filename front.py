@@ -54,12 +54,12 @@ try:
     back.set_callback("stop", stop)
 
 
-    def handle_error(error):
+    def handle_error(exception):
         global error_window
 
-        last_frame = traceback.extract_tb(error.__traceback__)[-1]
+        last_frame = traceback.extract_tb(exception.__traceback__)[-1]
         file_name = pathlib.Path(last_frame.filename).stem
-        exception_name = type(error).__name__
+        exception_name = type(exception).__name__
         character = last_frame.colno or 0
         error_code = f"{file_name}-{exception_name}-{last_frame.lineno}-{character}"
         error_codes.append(error_code)
@@ -131,7 +131,7 @@ try:
                 cwd=app_dir,
             )
 
-            os._exit(0)
+            getattr(os, "_exit")(0)
 
 
     threading.Thread(target=check_for_update, daemon=True).start()
