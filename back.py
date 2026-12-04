@@ -8,8 +8,17 @@ try:
     import time
 
     running = False
-    sock = None
-    udp_sock = None
+
+    sock: socket.socket | None = None
+
+    udp_sock: socket.socket | None = None
+
+    tcp_server: socket.socket | None = None
+    tcp_connection: socket.socket | None = None
+
+    TCP_PORT = 5001
+
+    my_ip = None
 
     callbacks = {}  # list of functions
     online_users = {}
@@ -38,6 +47,23 @@ try:
         udp_broadcast = "UDP_BROADCAST | " + name
 
 
+    def get_local_ip():
+        ip_probe = socket.socket(
+            socket.AF_INET,
+            socket.SOCK_DGRAM,
+        )
+
+        try:
+            ip_probe.connect(("8.8.8.8", 80))
+            return ip_probe.getsockname()[0]
+
+        except Exception:
+            logging.exception("\nback.py error")
+            raise
+        finally:
+            ip_probe.close()
+
+
     def start():
         global sock
         sock = socket.socket()
@@ -54,12 +80,99 @@ try:
 
         udp_sock.settimeout(0.5)
 
-        threading.Thread(target=receive_udp, daemon=True).start()
+        global tcp_server
 
-        trigger_event("start", "started")
+        tcp_server = socket.socket(
+            socket.AF_INET,
+            socket.SOCK_STREAM
+        )
+
+        tcp_server.setsockopt(
+            socket.SOL_SOCKET,
+            socket.SO_REUSEADDR,
+            1
+        )
+
+        tcp_server.bind(("", TCP_PORT))
+        tcp_server.listen(1)
+
+        global my_ip
+        my_ip = get_local_ip()
+
+        threading.Thread(target=receive_udp, daemon=True).start()
 
         threading.Thread(target=send_heartbeat, daemon=True).start()
 
+        threading.Thread(target=accept_connection, daemon=True).start()
+
+        trigger_event("start", "started")
+
+
+    def accept_connection():
+        global tcp_connection
+
+        tcp_connection, address = tcp_server.accept()
+        ip = address[0]
+
+        peer_name = "Unknown"
+
+        for user_info in online_users.values():
+            if user_info["ip"] == ip:
+                peer_name = user_info["name"]
+                break
+
+        trigger_event("tcp_connected", (peer_name, ip))
+
+        receive_message(peer_name, ip)
+
+
+    def receive_message(peer_name, ip):
+        if tcp_connection is None:
+            return
+
+        while running:
+            data = tcp_connection.recv(4096)
+
+            if not data:
+                break
+
+            message = data.decode("utf-8").strip()
+
+            trigger_event(
+                "message",
+                (peer_name, ip, message)
+            )
+
+    def send_message(message):
+        tcp_connection.sendall(
+            (message + "\n").encode("utf-8")
+        )
+
+
+    def connect_to_peer(ip_address):
+        global tcp_connection
+
+        tcp_connection = socket.create_connection(
+            (ip_address, TCP_PORT)
+        )
+
+        peer_name = "Unknown"
+
+        for user_info in online_users.values():
+            if user_info["ip"] == ip_address:
+                peer_name = user_info["name"]
+                break
+
+        trigger_event(
+            "tcp_connected",
+            (peer_name, ip_address)
+        )
+
+        threading.Thread(
+            target=receive_message,
+            args=(peer_name, ip_address),
+            daemon=True,
+        ).start()
 
     def end():
         global running
@@ -87,24 +200,32 @@ try:
                 try:
                     name_udp = data.decode().split("|")[1].strip()
                     ip = address[0]
-                    if name_udp != name:
-                        last_seen = time.time()
-                        is_new = name_udp not in online_users
-                        online_users[name_udp] = {
+                    if ip != my_ip:
+                        is_new = (name_udp, ip) not in online_users
+                        online_users[name_udp, ip] = {
+                            "name": name_udp,
                             "ip": ip,
-                            "last_seen": last_seen
+                            "last_seen": time.time()
                         }
+
                         if is_new:
                             trigger_event("user", name_udp)
+                            if my_ip < ip:
+                                try:
+                                    connect_to_peer(ip)
+                                except Exception as e:
+                                    logger.exception("back.py error")
+                                    trigger_event("error", e)
+
                 except Exception as e:
                     logger.exception("back.py error")
                     trigger_event("error", e)
                 try:
 
-                    for username, info in list(online_users.items()):
-                        if time.time() - info["last_seen"] > 2:
-                            trigger_event("user_offline", username)
-                            online_users.pop(username)
+                    for user_key, user_info in list(online_users.items()):
+                        if time.time() - user_info["last_seen"] > 2:
+                            trigger_event("user_offline", user_info["name"])
+                            online_users.pop(user_key)
 
                 except Exception as e:
                     logger.exception("back.py error")

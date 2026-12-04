@@ -40,6 +40,20 @@ try:
     back.set_callback("user", receive_user)
 
 
+    def receive_message(message_data):
+        peer_name, ip, received_message = message_data
+        print(f"{peer_name} ({ip}): {received_message}")
+
+
+    def tcp_connected(connection_data):
+        peer_name, ip = connection_data
+        print(f"TCP connected to {peer_name} ({ip})")
+
+
+    back.set_callback("message", receive_message)
+    back.set_callback("tcp_connected", tcp_connected)
+
+
     def start(string):
         print(string)
 
@@ -136,9 +150,10 @@ try:
 
     threading.Thread(target=check_for_update, daemon=True).start()
 
-    print("------------Menu System------------ \n"
-          "1: Start                    "
-          "2: End")
+    print(f"------------Menu System------------ \n"
+          "1: Start\n"
+          "2: End\n"
+          "3: Send Message\n")
 
     try:
         name = input("name? \n")
@@ -175,6 +190,25 @@ try:
                 break
             else:
                 print("Start First")
+
+        elif ans == 3:
+            if not back.running:
+                print("Start First")
+                continue
+
+            while True:
+                message = input("Message (/back to return): ")
+
+                if message == "/back":
+                    break
+
+                try:
+                    back.send_message(message)
+
+                except Exception as e:
+                    logging.exception("front.py send error")
+                    back.trigger_event("error", e)
+                    break
 
         else:
             print("invalid command")
