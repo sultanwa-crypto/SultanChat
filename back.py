@@ -111,37 +111,56 @@ try:
     def accept_connection():
         global tcp_connection
 
-        tcp_connection, address = tcp_server.accept()
-        ip = address[0]
+        while running:
+            try:
+                tcp_connection, address = tcp_server.accept()
+                ip = address[0]
 
-        peer_name = "Unknown"
+                peer_name = "Unknown"
 
-        for user_info in online_users.values():
-            if user_info["ip"] == ip:
-                peer_name = user_info["name"]
-                break
+                for user_info in online_users.values():
+                    if user_info["ip"] == ip:
+                        peer_name = user_info["name"]
+                        break
 
-        trigger_event("tcp_connected", (peer_name, ip))
+                trigger_event(
+                    "tcp_connected",
+                    (peer_name, ip)
+                )
 
-        receive_message(peer_name, ip)
+                receive_message(peer_name, ip)
 
+            except OSError as error:
+                if running:
+                    logger.exception("TCP accept error")
+                    trigger_event("error", error)
+                    
 
     def receive_message(peer_name, ip):
         if tcp_connection is None:
             return
 
-        while running:
-            data = tcp_connection.recv(4096)
+        try:
+            while running:
+                data = tcp_connection.recv(4096)
 
-            if not data:
-                break
+                if not data:
+                    break
 
-            message = data.decode("utf-8").strip()
+                message = data.decode("utf-8").strip()
 
-            trigger_event(
-                "message",
-                (peer_name, ip, message)
-            )
+                trigger_event(
+                    "message",
+                    (peer_name, ip, message)
+                )
+
+        except ConnectionResetError:
+            trigger_event("user_offline", peer_name)
+
+        except Exception as error:
+            logger.exception("back.py TCP error")
+            trigger_event("error", error)
+
 
     def send_message(message):
         tcp_connection.sendall(
@@ -153,7 +172,8 @@ try:
         global tcp_connection
 
         tcp_connection = socket.create_connection(
-            (ip_address, TCP_PORT)
+            (ip_address, TCP_PORT),
+            timeout=4
         )
 
         peer_name = "Unknown"
@@ -176,12 +196,20 @@ try:
 
     def end():
         global running
-        if sock and udp_sock is not None:
+        running = False
+        if sock is not None:
             sock.close()
+
+        if udp_sock is not None:
             udp_sock.close()
 
+        if tcp_server is not None:
+            tcp_server.close()
+
+        if tcp_connection is not None:
+            tcp_connection.close()
+
         trigger_event("stop", "\nstopped")
-        running = False
 
 
     def receive_udp():
