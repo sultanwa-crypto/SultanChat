@@ -47,6 +47,19 @@ try:
         udp_broadcast = "UDP_BROADCAST | " + name
 
 
+    def get_peer_name(ip_address):
+        deadline = time.monotonic() + 2
+
+        while running and time.monotonic() < deadline:
+            for user_info in online_users.values():
+                if user_info["ip"] == ip_address:
+                    return user_info["name"]
+
+            time.sleep(0.05)
+
+        return "Unknown"
+
+
     def get_local_ip():
         ip_probe = socket.socket(
             socket.AF_INET,
@@ -122,12 +135,7 @@ try:
                 tcp_connection.settimeout(None)
                 ip = address[0]
 
-                peer_name = "Unknown"
-
-                for user_info in online_users.values():
-                    if user_info["ip"] == ip:
-                        peer_name = user_info["name"]
-                        break
+                peer_name = get_peer_name(ip)
 
                 trigger_event(
                     "tcp_connected",
@@ -145,6 +153,9 @@ try:
     def receive_message(peer_name, ip):
         if tcp_connection is None:
             return
+
+        if peer_name == "Unknown":
+            peer_name = get_peer_name(ip)
 
         try:
             while running:
@@ -192,12 +203,7 @@ try:
 
         tcp_connection.settimeout(None)
 
-        peer_name = "Unknown"
-
-        for user_info in online_users.values():
-            if user_info["ip"] == ip_address:
-                peer_name = user_info["name"]
-                break
+        peer_name = get_peer_name(ip_address)
 
         trigger_event(
             "tcp_connected",
