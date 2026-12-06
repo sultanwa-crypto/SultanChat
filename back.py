@@ -157,6 +157,8 @@ try:
         if peer_name == "Unknown":
             peer_name = get_peer_name(ip)
 
+        message_buffer = ""
+
         try:
             while running:
                 data = tcp_connection.recv(4096)
@@ -164,11 +166,22 @@ try:
                 if not data:
                     break
 
-                message = data.decode("utf-8").strip()
+                message_buffer += data.decode("utf-8", errors="replace")
 
+                while "\n" in message_buffer:
+                    message, message_buffer = message_buffer.split("\n", 1)
+                    message = message.rstrip("\r")
+
+                    if message:
+                        trigger_event(
+                            "message",
+                            (peer_name, ip, message)
+                        )
+
+            if message_buffer and running:
                 trigger_event(
                     "message",
-                    (peer_name, ip, message)
+                    (peer_name, ip, message_buffer)
                 )
 
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
