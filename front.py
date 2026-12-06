@@ -7,6 +7,8 @@ back = None
 update_process = None
 error_window = None
 error_codes = []
+error_ui_started = False
+error_lock = None
 
 try:
     import subprocess
@@ -22,6 +24,8 @@ try:
 
     import back
     import updater
+
+    error_lock = threading.Lock()
 
     ans = 0
 
@@ -69,21 +73,37 @@ try:
 
 
     def handle_error(exception):
-        global error_window
+        global error_window, error_ui_started
 
-        last_frame = traceback.extract_tb(exception.__traceback__)[-1]
-        file_name = pathlib.Path(last_frame.filename).stem
+        traceback_frames = traceback.extract_tb(exception.__traceback__)
+        if traceback_frames:
+            last_frame = traceback_frames[-1]
+        else:
+            last_frame = None
+        file_name = pathlib.Path(last_frame.filename).stem if last_frame else "unknown"
         exception_name = type(exception).__name__
-        character = last_frame.colno or 0
-        error_code = f"{file_name}-{exception_name}-{last_frame.lineno}-{character}"
-        error_codes.append(error_code)
+        if last_frame is None:
+            error_code = f"{file_name}-{exception_name}"
+        else:
+            character = last_frame.colno or 0
+            error_code = f"{file_name}-{exception_name}-{last_frame.lineno}-{character}"
+
+        with error_lock:
+            error_codes.append(error_code)
 
         if back.running:
             back.end()
 
-        if error_window is not None:
-            return
+        with error_lock:
+            if error_ui_started:
+                return
+            error_ui_started = True
 
+        threading.Thread(target=show_error_window, daemon=False).start()
+
+
+    def show_error_window():
+        global error_window
         error_window = tk.Tk()
         error_window.title("SultanChat Error")
         error_window.geometry("420x300")
@@ -95,17 +115,25 @@ try:
             justify="center",
         ).pack(padx=15, pady=15)
 
-        tk.Label(
+        errors_label = tk.Label(
             error_window,
-            text="Error(s):\n" + "\n".join(error_codes),
             font=("Cascadia Mono", 10),
             justify="left",
             anchor="w",
-        ).pack(padx=15, pady=5)
+        )
+        errors_label.pack(padx=15, pady=5)
+
+        def refresh_errors():
+            with error_lock:
+                current_errors = list(error_codes)
+            errors_label.config(text="Error(s):\n" + "\n".join(current_errors))
+            error_window.after(100, refresh_errors)
 
         def copy_error_codes():
+            with error_lock:
+                current_errors = list(error_codes)
             error_window.clipboard_clear()
-            error_window.clipboard_append("\n".join(error_codes))
+            error_window.clipboard_append("\n".join(current_errors))
             error_window.update()
             copied_label.config(text="Copied!")
             error_window.after(1500, lambda: copied_label.config(text=""))
@@ -120,6 +148,7 @@ try:
         copied_label = tk.Label(error_window, text="", font=("Segoe UI", 10))
         copied_label.pack(pady=10)
 
+        refresh_errors()
         error_window.mainloop()
 
 
@@ -179,7 +208,11 @@ try:
         if ans == 1:
 
             if not back.running:
-                back.start()
+                try:
+                    back.start()
+                except Exception as error:
+                    logging.exception("front.py start error")
+                    handle_error(error)
             else:
                 print("Already running")
 

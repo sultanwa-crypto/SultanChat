@@ -65,39 +65,44 @@ try:
 
 
     def start():
-        global sock
-        sock = socket.socket()
+        global sock, running, udp_sock, tcp_server, my_ip
 
-        global running
-        running = True
+        if running:
+            return
 
-        global udp_sock
-        udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock = socket.socket()
 
-        udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            udp_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            udp_sock.bind(("", 5000))
+            udp_sock.settimeout(0.5)
 
-        udp_sock.bind(("", 5000))
+            tcp_server = socket.socket(
+                socket.AF_INET,
+                socket.SOCK_STREAM
+            )
+            tcp_server.setsockopt(
+                socket.SOL_SOCKET,
+                socket.SO_REUSEADDR,
+                1
+            )
+            tcp_server.bind(("", TCP_PORT))
+            tcp_server.listen(1)
 
-        udp_sock.settimeout(0.5)
-
-        global tcp_server
-
-        tcp_server = socket.socket(
-            socket.AF_INET,
-            socket.SOCK_STREAM
-        )
-
-        tcp_server.setsockopt(
-            socket.SOL_SOCKET,
-            socket.SO_REUSEADDR,
-            1
-        )
-
-        tcp_server.bind(("", TCP_PORT))
-        tcp_server.listen(1)
-
-        global my_ip
-        my_ip = get_local_ip()
+            my_ip = get_local_ip()
+            running = True
+        except Exception:
+            for connection in (sock, udp_sock, tcp_server):
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+            sock = None
+            udp_sock = None
+            tcp_server = None
+            raise
 
         threading.Thread(target=receive_udp, daemon=True).start()
 
@@ -114,6 +119,7 @@ try:
         while running:
             try:
                 tcp_connection, address = tcp_server.accept()
+                tcp_connection.settimeout(None)
                 ip = address[0]
 
                 peer_name = "Unknown"
@@ -134,7 +140,7 @@ try:
                 if running:
                     logger.exception("TCP accept error")
                     trigger_event("error", error)
-                    
+
 
     def receive_message(peer_name, ip):
         if tcp_connection is None:
@@ -154,15 +160,23 @@ try:
                     (peer_name, ip, message)
                 )
 
-        except ConnectionResetError:
-            trigger_event("user_offline", peer_name)
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            pass
 
         except Exception as error:
-            logger.exception("back.py TCP error")
-            trigger_event("error", error)
+            if running:
+                logger.exception("back.py TCP error")
+                trigger_event("error", error)
+
+        else:
+            if running:
+                trigger_event("user_offline", peer_name)
 
 
     def send_message(message):
+        if not running or tcp_connection is None:
+            raise ConnectionError("No TCP connection is available.")
+
         tcp_connection.sendall(
             (message + "\n").encode("utf-8")
         )
@@ -175,6 +189,8 @@ try:
             (ip_address, TCP_PORT),
             timeout=4
         )
+
+        tcp_connection.settimeout(None)
 
         peer_name = "Unknown"
 
@@ -195,19 +211,20 @@ try:
         ).start()
 
     def end():
-        global running
+        global running, sock, udp_sock, tcp_server, tcp_connection
         running = False
-        if sock is not None:
-            sock.close()
 
-        if udp_sock is not None:
-            udp_sock.close()
+        for connection in (sock, udp_sock, tcp_server, tcp_connection):
+            if connection is not None:
+                try:
+                    connection.close()
+                except OSError:
+                    pass
 
-        if tcp_server is not None:
-            tcp_server.close()
-
-        if tcp_connection is not None:
-            tcp_connection.close()
+        sock = None
+        udp_sock = None
+        tcp_server = None
+        tcp_connection = None
 
         trigger_event("stop", "\nstopped")
 
@@ -220,9 +237,11 @@ try:
             except socket.timeout:
                 pass
 
-            except Exception as e:
-                logger.exception("back.py error")
-                trigger_event("error", e)
+            except OSError as error:
+                if running:
+                    logger.exception("back.py UDP receive error")
+                    trigger_event("error", error)
+                break
 
             else:
                 try:
@@ -245,9 +264,9 @@ try:
                                     logger.exception("back.py error")
                                     trigger_event("error", e)
 
-                except Exception as e:
-                    logger.exception("back.py error")
-                    trigger_event("error", e)
+                except Exception as error:
+                    logger.exception("back.py UDP packet error")
+                    trigger_event("error", error)
                 try:
 
                     for user_key, user_info in list(online_users.items()):
@@ -255,9 +274,9 @@ try:
                             trigger_event("user_offline", user_info["name"])
                             online_users.pop(user_key)
 
-                except Exception as e:
-                    logger.exception("back.py error")
-                    trigger_event("error", e)
+                except Exception as error:
+                    logger.exception("back.py user cleanup error")
+                    trigger_event("error", error)
 
 
     def send_heartbeat():
@@ -265,9 +284,10 @@ try:
             while running:
                 udp_sock.sendto(udp_broadcast.encode(), ("255.255.255.255", 5000))
                 time.sleep(0.5)
-        except Exception as e:
-            logger.exception("back.py error")
-            trigger_event("error", e)
+        except OSError as error:
+            if running:
+                logger.exception("back.py heartbeat error")
+                trigger_event("error", error)
 
 except Exception as r:
     logger.exception("back.py error")

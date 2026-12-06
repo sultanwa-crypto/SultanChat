@@ -1,3 +1,5 @@
+# DO NOT FORGET THIS FILE SHOULD BE DONE AND NOT WRITTEN TO AFTER BEING PACKAGED
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -21,6 +23,8 @@ try:
     import urllib.error
     import urllib.request
     import zipfile
+
+    app_dir = os.path.dirname(os.path.abspath(__file__))
 
 
     def set_callback(event, new_function):
@@ -64,14 +68,14 @@ try:
     def detect_update():
 
         try:
-            response = urllib.request.urlopen(url, timeout=url_timeout)
-            data = response.read()
+            with urllib.request.urlopen(url, timeout=url_timeout) as response:
+                data = response.read()
             text = data.decode()
             release = json.loads(text)
 
             # ---------- Version Information ----------
 
-            version_file = open("version.txt", "r")
+            version_file = open(os.path.join(app_dir, "version.txt"), "r")
             current_version = version_file.read().strip()
             version_file.close()
 
@@ -96,47 +100,51 @@ try:
             # ---------- Download ----------
             trigger_event("download", "Starting download...")
 
-            if os.path.exists("update.zip"):
-                os.remove("update.zip")
+            update_zip_path = os.path.join(app_dir, "update.zip")
+            update_temp_path = os.path.join(app_dir, "update_temp")
 
-            if os.path.exists("update_temp"):
-                shutil.rmtree("update_temp")
+            if os.path.exists(update_zip_path):
+                os.remove(update_zip_path)
+
+            if os.path.exists(update_temp_path):
+                shutil.rmtree(update_temp_path)
 
             zip_data = download_data(zip_url)
 
-            zip_file = open("update.zip", "wb")
+            if zip_data is None:
+                return
+
+            zip_file = open(update_zip_path, "wb")
             zip_file.write(zip_data)
             zip_file.close()
 
             # ---------- Extraction ----------
 
-            new_code = zipfile.ZipFile("update.zip", "r")
-            new_code.extractall("update_temp")
+            new_code = zipfile.ZipFile(update_zip_path, "r")
+            new_code.extractall(update_temp_path)
             new_code.close()
 
-            folders = os.listdir("update_temp")
-            source_folder = os.path.join("update_temp", folders[0])
+            folders = os.listdir(update_temp_path)
+            source_folder = os.path.join(update_temp_path, folders[0])
 
             # ---------- File Replacement ----------
 
             front_path = os.path.join(source_folder, "front.py")
             back_path = os.path.join(source_folder, "back.py")
 
-            shutil.copy2(front_path, "front.py")
-            shutil.copy2(back_path, "back.py")
+            shutil.copy2(front_path, os.path.join(app_dir, "front.py"))
+            shutil.copy2(back_path, os.path.join(app_dir, "back.py"))
 
-            os.remove("update.zip")
-            shutil.rmtree("update_temp")
+            os.remove(update_zip_path)
+            shutil.rmtree(update_temp_path)
 
             # ---------- Version Update ----------
 
-            version_file = open("version.txt", "w")
+            version_file = open(os.path.join(app_dir, "version.txt"), "w")
             version_file.write(version)
             version_file.close()
 
             trigger_event("finished", "Update completed!")
-
-            app_dir = os.path.dirname(os.path.abspath(__file__))
 
             subprocess.Popen(
                 [sys.executable, os.path.join(app_dir, "front.py")],
